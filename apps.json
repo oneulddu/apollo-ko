@@ -1,0 +1,54 @@
+{
+  "name": "Apollo Korean",
+  "subtitle": "확장 기능과 위젯을 포함한 전체 버전입니다.",
+  "iconURL": "https://apolloreborn.app/assets/icon.png",
+  "tintColor": "#F0542D",
+  "description": "Apollo-Reborn에 한국어 UI를 적용한 빌드입니다. 확장 기능과 위젯을 포함한 전체 버전입니다.",
+  "website": "https://github.com/oneulddu/apollo-ko",
+  "apps": [
+    {
+      "name": "Apollo Korean",
+      "subtitle": "확장 기능과 위젯을 포함한 전체 버전입니다.",
+      "iconURL": "https://apolloreborn.app/assets/icon.png",
+      "tintColor": "#F0542D",
+      "bundleIdentifier": "com.christianselig.Apollo",
+      "developerName": "Christian Selig · Apollo-Reborn · oneulddu",
+      "localizedDescription": "Apollo-Reborn에 한국어 UI를 적용한 빌드입니다. 확장 기능과 위젯을 포함한 전체 버전입니다.",
+      "category": "social",
+      "appPermissions": {
+        "entitlements": [
+          "application-identifier",
+          "aps-environment",
+          "com.apple.developer.associated-domains",
+          "com.apple.developer.group-session",
+          "com.apple.developer.icloud-container-identifiers",
+          "com.apple.developer.team-identifier",
+          "com.apple.developer.ubiquity-kvstore-identifier",
+          "com.apple.developer.weatherkit",
+          "com.apple.security.application-groups",
+          "keychain-access-groups"
+        ],
+        "privacy": {
+          "NSCameraUsageDescription": "Used to take photos to upload for sharing.",
+          "NSFaceIDUsageDescription": "Unlock Apollo when re-opening in order to prevent unauthorized access.",
+          "NSLocationWhenInUseUsageDescription": "Checked once to calculate sunset/sunrise times for the location.",
+          "NSMotionUsageDescription": "Detect rotations in Media Viewer and offer corresponding options.",
+          "NSPhotoLibraryAddUsageDescription": "Save media to photo library.",
+          "NSPhotoLibraryUsageDescription": "Used to save media or to select images to upload for sharing."
+        }
+      },
+      "versions": [
+        {
+          "version": "4.2.1",
+          "buildVersion": "306",
+          "date": "2026-12-17T15:21:56Z",
+          "localizedDescription": "v1.15.11_4.2.1-ko.1 — Apollo-Reborn에 한국어 UI를 적용한 빌드입니다. 확장 기능과 위젯을 포함한 전체 버전입니다.",
+          "downloadURL": "https://github.com/oneulddu/apollo-ko/releases/download/v1.15.11_4.2.1-ko.1/Apollo-Korean-4.2.1.ipa",
+          "size": 136059469,
+          "sha256": "6bee4a7de0adfc76e1953c1ce0e09c702465069893e1ae8eb77686fd8f49f051",
+          "minOSVersion": "15.0"
+        }
+      ]
+    }
+  ]
+}
