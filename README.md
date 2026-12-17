@@ -9,7 +9,7 @@ the app-root `Localizable.strings` is an empty binary plist.
 
 ## Build and inject
 
-Use an Apple Silicon Mac with Xcode (device SDK and an iPhone simulator
+Use an Apple Silicon or Intel Mac with Xcode (device SDK and an iPhone simulator
 runtime), Python 3, cyan (tested with 1.4.4), ldid, curl, zip and unzip.
 
 ```sh
@@ -38,6 +38,15 @@ into a headless UIKit runner. It uses `simctl spawn --standalone` on an
 available iPhone simulator (override with `SIMULATOR_UDID`). It does not
 start the Simulator GUI or install Apollo. Tested with iOS 26.5 and Xcode's
 27.3 SDK. It checks public properties and settings views, not screenshots.
+
+## GitHub Actions
+
+`ci.yml` checks the dictionary, scripts and workflow safety on Linux for
+pushes and pull requests to `main`. Run `build-ipa.yml` manually or push a
+`v*` tag for the dylib, bundle and injected IPA. One macOS job builds,
+tests and injects. After 45 seconds queued, a Linux watchdog moves the same
+commit and options to the next pool (`macos-latest` → `macos-26-intel` →
+`macos-15` → `macos-latest`). After three moves the last run waits.
 
 ## Extract candidates for an update
 
