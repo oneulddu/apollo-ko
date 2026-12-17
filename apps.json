@@ -41,11 +41,11 @@
         {
           "version": "4.2.1",
           "buildVersion": "306",
-          "date": "2026-12-17T15:21:56Z",
-          "localizedDescription": "v1.15.11_4.2.1-ko.1 — Apollo-Reborn에 한국어 UI를 적용한 빌드입니다. 확장 기능과 위젯을 포함한 전체 버전입니다.",
-          "downloadURL": "https://github.com/oneulddu/apollo-ko/releases/download/v1.15.11_4.2.1-ko.1/Apollo-Korean-4.2.1.ipa",
-          "size": 136059469,
-          "sha256": "6bee4a7de0adfc76e1953c1ce0e09c702465069893e1ae8eb77686fd8f49f051",
+          "date": "2026-12-17T21:42:04Z",
+          "localizedDescription": "v1.15.11_4.2.1-ko.2 — Apollo-Reborn에 한국어 UI를 적용한 빌드입니다. 확장 기능과 위젯을 포함한 전체 버전입니다.",
+          "downloadURL": "https://github.com/oneulddu/apollo-ko/releases/download/v1.15.11_4.2.1-ko.2/Apollo-Korean-4.2.1.ipa",
+          "size": 136070534,
+          "sha256": "aa35909970b10c58baf7b183d86f5aef01dd9bb98f4f27c377eaef49afeb6afd",
           "minOSVersion": "15.0"
         }
       ]
