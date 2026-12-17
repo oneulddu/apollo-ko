@@ -1,0 +1,100 @@
+name: Build & Inject Apollo Korean
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: Apollo-Reborn release tag (e.g. v1.15.11_4.2.1)
+        required: false
+        default: v1.15.11_4.2.1
+        type: string
+      variant:
+        description: Upstream IPA variant
+        required: false
+        default: noextensions
+        type: choice
+        options:
+          - noextensions
+          - full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Build arm64 dylib and bundle
+        run: make build
+
+      - name: Run dictionary and headless UIKit tests
+        run: make test
+
+      - name: Upload dylib and bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ApolloKorean-dylib
+          path: |
+            build/ApolloKorean.dylib
+            build/ApolloKorean.bundle
+          retention-days: 30
+
+  inject-ipa:
+    needs: build-and-test
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Build arm64 dylib and bundle
+        run: make build
+
+      - name: Install ldid and pinned cyan
+        run: |
+          brew install ldid
+          python3 -m venv "$RUNNER_TEMP/cyan-venv"
+          "$RUNNER_TEMP/cyan-venv/bin/pip" install --quiet \
+            "git+https://github.com/asdfzxcvbn/pyzule-rw@04a40f2aa65ec9cb36127f74d52ae4ef71377c50" \
+            pillow
+
+      - name: Download upstream IPA and inject ApolloKorean
+        env:
+          UPSTREAM_TAG: ${{ inputs.upstream_tag || 'v1.15.11_4.2.1' }}
+          VARIANT: ${{ inputs.variant || 'noextensions' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$UPSTREAM_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+_[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid upstream_tag: $UPSTREAM_TAG" >&2
+            exit 1
+          fi
+          ver="${UPSTREAM_TAG#*_}"
+          if [[ "$VARIANT" == "full" ]]; then
+            asset="Apollo-Reborn-${ver}.ipa"
+            out="$RUNNER_TEMP/Apollo-Korean-${ver}.ipa"
+          else
+            asset="Apollo-Reborn-${ver}-NOEXTENSIONS.ipa"
+            out="$RUNNER_TEMP/Apollo-Korean-${ver}-NOEXTENSIONS.ipa"
+          fi
+          curl -fsSL "https://github.com/Apollo-Reborn/Apollo-Reborn/releases/download/${UPSTREAM_TAG}/${asset}" \
+            -o "$RUNNER_TEMP/upstream.ipa"
+          PATH="$RUNNER_TEMP/cyan-venv/bin:$PATH" \
+            scripts/inject_ipa.sh "$RUNNER_TEMP/upstream.ipa" "$out"
+
+      - name: Upload injected IPA artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Apollo-Korean-ipa
+          path: ${{ runner.temp }}/Apollo-Korean-*.ipa
+          retention-days: 14
