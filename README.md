@@ -1,56 +1,37 @@
-# Apollo Korean
+# Apollo Korean (`apollo-ko`)
 
-Standalone Korean UI overlay for Apollo + Apollo-Reborn. No fork, Theos,
-Substrate or network dependency at runtime. The pinned reference is
-[v1.15.11_4.2.1](https://github.com/Apollo-Reborn/Apollo-Reborn/releases/tag/v1.15.11_4.2.1),
-NOEXTENSIONS. Its thin arm64 `Payload/Apollo.app/Apollo` and Info.plist
-both specify iOS 15.0. `Base.lproj` only contains the launch storyboard;
-the app-root `Localizable.strings` is an empty binary plist.
+[Apollo](https://apolloapp.io/) + [Apollo-Reborn](https://github.com/Apollo-Reborn/Apollo-Reborn)을 포크하지 않고 한국어 UI로 덮어씌우는 독립 iOS dylib 프로젝트입니다. Theos·Substrate·외부 네트워크 의존성 없이 순수 Xcode `clang`과 Objective-C 런타임만으로 빌드됩니다.
 
-## Build and inject
+기준 업스트림 릴리즈는 [v1.15.11_4.2.1](https://github.com/Apollo-Reborn/Apollo-Reborn/releases/tag/v1.15.11_4.2.1)(NOEXTENSIONS)입니다. `Payload/Apollo.app/Apollo`(thin arm64)와 `Info.plist`의 최소 지원 버전은 iOS 15.0이며, `Base.lproj`에는 런치 스토리보드만 있고 앱 루트의 `Localizable.strings`는 빈 바이너리 plist입니다.
 
-Use an Apple Silicon or Intel Mac with Xcode (device SDK and an iPhone simulator
-runtime), Python 3, cyan (tested with 1.4.4), ldid, curl, zip and unzip.
+## 빌드 및 IPA 주입
+
+Apple Silicon 또는 Intel Mac에 Xcode(iPhoneOS SDK 및 iPhone Simulator 런타임), Python 3, `cyan`(1.4.4 검증), `ldid`, `curl`, `zip`, `unzip`이 필요합니다.
 
 ```sh
 make build
 make test
-scripts/inject_ipa.sh /absolute/path/to/original.ipa /absolute/path/to/new.ipa
+scripts/inject_ipa.sh /절대/경로/원본.ipa /절대/경로/출력.ipa
 ```
 
-With no arguments the injector downloads the pinned release to a temporary
-directory and writes `build/Apollo-Korean.ipa`. Set `TMPDIR` to choose a
-scratch directory. The destination must not already exist. Start each time
-with a clean upstream IPA, not the output of a prior injection. Rebuild
-after editing the dictionary. Only use trusted packages.
-
-`make build` creates `build/ApolloKorean.dylib` and
-`build/ApolloKorean.bundle/ko.json`. cyan puts the dylib in `Frameworks/`
-and the resource in the app root. cyan emits a weak load, so the script
-promotes only `@rpath/ApolloKorean.dylib` to `LC_LOAD_DYLIB`, re-signs the
-main binary ad hoc with ldid, then verifies the archived load command, dylib
-and resource bytes. This is not device signing: sign the complete IPA with
-your normal sideloading tool before installation. Assumes a thin 64-bit
-Apollo binary and the `Apollo.app/Apollo` layout; recheck for new releases.
-
-`make test` validates the dictionary and compiles the same Objective-C hooks
-into a headless UIKit runner. It uses `simctl spawn --standalone` on an
-available iPhone simulator (override with `SIMULATOR_UDID`). It does not
-start the Simulator GUI or install Apollo. Tested with iOS 26.5 and Xcode's
-27.3 SDK. It checks public properties and settings views, not screenshots.
+- 인자를 생략하고 `scripts/inject_ipa.sh`만 실행하면 기준 릴리즈 IPA를 임시 디렉터리에 내려받아 `build/Apollo-Korean.ipa`로 생성합니다. 임시 경로는 `TMPDIR`로 지정할 수 있습니다.
+- 출력 경로 파일은 미리 존재하지 않아야 하며, 이미 주입된 IPA가 아닌 **깨끗한 업스트림 IPA**를 입력으로 사용하세요.
+- 번역 사전(`resources/ko.json`)을 수정한 뒤에는 반드시 `make build`를 다시 실행해야 합니다.
+- `make build`는 `build/ApolloKorean.dylib`와 `build/ApolloKorean.bundle/ko.json`을 생성합니다. `cyan`이 dylib을 `Frameworks/`에, 리소스를 앱 루트에 넣을 때 weak load(`LC_LOAD_WEAK_DYLIB`)로 기록하므로, 스크립트가 `@rpath/ApolloKorean.dylib`만 강한 의존성(`LC_LOAD_DYLIB`)으로 승격하고 `ldid`로 메인 바이너리를 ad-hoc 재서명한 뒤 아카이브 내 로드 커맨드·dylib·사전 바이트 일치를 검증합니다.
+- 이 과정은 기기 배포 서명이 아니므로, 실제 iPhone에 설치하기 전에 사용 중인 사이드로딩 도구(AltStore, SideStore, Feather 등)로 전체 IPA를 서명해야 합니다.
+- `make test`는 사전 무결성 검사(`tests/test_dictionary.py`)와 함께 동일한 Objective-C 훅을 headless UIKit 테스트 러너로 빌드해 `simctl spawn --standalone`으로 실행합니다(`SIMULATOR_UDID`로 대상 시뮬레이터 지정 가능). Simulator GUI를 띄우거나 Apollo 앱을 설치하지 않으며, Apple Silicon(arm64)과 Intel(x86_64) 호스트 시뮬레이터를 모두 지원합니다.
 
 ## GitHub Actions
 
-`ci.yml` checks the dictionary, scripts and workflow safety on Linux for
-pushes and pull requests to `main`. Run `build-ipa.yml` manually or push a
-`v*` tag for the dylib, bundle and injected IPA. One macOS job builds,
-tests and injects. After 45 seconds queued, a Linux watchdog moves the same
-commit and options to the next pool (`macos-latest` → `macos-26-intel` →
-`macos-15` → `macos-latest`). After three moves the last run waits.
+macOS 호스티드 러너 대기 지연(starvation)을 피하기 위해 두 개의 워크플로우로 분리했습니다.
 
-## Extract candidates for an update
+- **`.github/workflows/ci.yml`** (`ubuntu-latest` 전용): `main` 푸시·PR마다 macOS 러너 없이 Linux에서 한국어 사전 무결성, 셸/파이썬 문법, 워크플로우 권한·SHA 핀닝을 빠르게 검증합니다.
+- **`.github/workflows/build-ipa.yml`** (수동 실행 `workflow_dispatch` 또는 `v*` 태그 푸시): **단일 macOS 잡** 하나에서 `make build` → `make test` → `scripts/inject_ipa.sh` → 아티팩트(`ApolloKorean-dylib`, `Apollo-Korean-ipa`) 업로드까지 한 번에 처리합니다.
+  - 병렬로 실행되는 Linux 워치독(`runner-watchdog`)이 macOS 잡의 큐 대기를 감시해 **45초 이상 배정되지 않으면** 같은 커밋 SHA와 입력 옵션으로 다음 러너 풀(`macos-latest` → `macos-26-intel` → `macos-15` → `macos-latest`, 최대 3회 이동)에 자동 재디스패치하고 대기 중인 이전 실행을 취소합니다.
 
-Use a separate scratch directory for large downloads:
+## 업스트림 업데이트 시 문자열 후보 추출
+
+대용량 다운로드는 별도 임시 디렉터리에서 진행합니다.
 
 ```sh
 S=$(mktemp -d "${TMPDIR:-/tmp}/apollo-source.XXXXXXXX")
@@ -62,57 +43,26 @@ curl -fsSL "https://github.com/Apollo-Reborn/Apollo-Reborn/releases/download/$ta
 scripts/extract_strings.py "$S/Apollo-Reborn-${tag#v}/src" "$S/input.ipa"
 ```
 
-Compare `data/extracted_strings.json` with the previous version. Sorted sets
-separate Apollo `__cstring` candidates, the native settings crawl index,
-Reborn settings/alerts/menus, bundle resources and controller names found
-in the executable and Reborn dylib. Source scanning covers `.h`, `.m`,
-`.xm` and `.swift`. This is a review list, not a translation table:
-line-based literal selection misses concatenation, some Swift small
-strings and multiline constructs, and includes non-UI strings. Never
-bulk-import it.
+이전 버전의 `data/extracted_strings.json`과 diff를 비교해 새로 추가된 UI 문자열을 검토합니다. 이 파일은 Apollo `__cstring` 후보, 네이티브 설정 인덱스, Reborn 설정·알림·메뉴, 번들 리소스, 컨트롤러 목록을 분류한 검토용 목록이며 비UI 문자열도 포함되므로 절대 일괄 자동 반영하지 마세요.
 
-## Scope and dictionary
+## 번역 범위 및 사전 구조
 
-`resources/ko.json` contains three exact English → Korean maps (`chrome`,
-`settings`, `reborn`) sharing one key space. Use unique nonempty keys
-and preserve ordered printf placeholders. `durations` uses one `#` for
-one run of ASCII digits; no substring replacement, arbitrary regex, or
-runtime printf evaluation. Rendered durations are restricted to
-`ApolloAutomaticBackupViewController`. Run `make test` after changes.
+`resources/ko.json`은 하나의 키 공간을 공유하는 정확 매칭 그룹 3개(`chrome`, `settings`, `reborn`)와 기간 패턴 그룹(`durations`)으로 구성됩니다.
 
-The constructor loads the immutable JSON once from the app root or next to
-the dylib. Set `ApolloKoreanEnabled` (default true) or
-`ApolloKoreanLogMissing` (default false) in the app's standard
-`NSUserDefaults`, then relaunch. Debug logging is limited to unmatched
-constant strings, not dynamic text.
+- 모든 키는 비어 있지 않고 전체 그룹에서 중복이 없어야 하며, `printf` 플레이스홀더(`%@`, `%ld` 등)의 순서와 개수를 원문과 일치시켜야 합니다.
+- `durations`는 ASCII 숫자 구간 하나를 `#` 하나로 표기하며, `ApolloAutomaticBackupViewController`에서만 적용됩니다. 수정 후에는 `make test`로 검증하세요.
+- 생성자(`__attribute__((constructor))`)가 앱 루트 또는 dylib 옆 경로에서 불변 JSON 사전을 한 번만 로드합니다. 앱의 표준 `NSUserDefaults`에서 `ApolloKoreanEnabled`(기본값 `true`)로 켜고 끌 수 있으며, `ApolloKoreanLogMissing`(기본값 `false`)을 켜면 사전에 없는 상수 문자열 로그를 출력합니다.
 
-* Global title hooks require constant NSString provenance except for matching
-  slots in Apollo's five-item tab bar and fixed profile or sort segment sets.
-  The Account slot preserves the active username; if Reborn's username
-  accessor is unavailable it leaves that slot alone. Dynamic navigation
-  titles stay untouched. Main-bundle lookup requires a matching resolved
-  value and key. Direct Reborn title and bundle reads retain command and
-  profile matching text. The About rows `Feature Requests` and `Bug Reports`
-  stay English because Reborn routes taps by the visible label.
-* No global UILabel or UIButton hook. Layout walks are restricted by the
-  nearest controller's exact runtime name. Examples: native
-  `Apollo.SettingsViewController`, `Apollo.SettingsGeneralViewController`,
-  `Apollo.SettingsAppearanceViewController`; Reborn `CustomAPIViewController`,
-  `ApolloActionMenuEditorViewController`, `TranslationSettingsViewController`
-  and `ApolloSetupDetails`. Only native fixed primary cell labels accept
-  nonliteral exact matches. Fields, text views, search bars, collections
-  and embedded controllers are excluded. `Apollo.SettingsFiltersViewController`,
-  `Apollo.FlairAlertController`, account switchers and arbitrary subclasses
-  of `ApolloSettingsFormViewController` are not blanket-approved.
-* No post, comment, web view, attributed-string, model or translation-engine
-  hooks. No navigation-bar or Liquid Glass styling changes.
+### 유저 콘텐츠 보호 원칙
+- **UI 크롬 보호**: 전역 타이틀 훅은 상수 `NSString`만 허용하며, 예외적으로 Apollo 기본 5개 탭 슬롯과 고정 프로필/정렬 세그먼트에만 비리터럴(Swift 브릿지) 매칭을 허용합니다. `Account` 탭은 활성 사용자 이름을 그대로 유지하고, 동적 내비게이션 타이틀은 건드리지 않습니다.
+- **Reborn 내부 로직 보존**: `ApolloReborn.dylib`에서 직접 호출하는 타이틀·메인 번들 조회는 원문 영어를 유지해 명령 식별과 프로필 단축키(`Hidden & Deleted`, `Recently Read`)가 깨지지 않게 합니다. `Settings → About`의 `Feature Requests`와 `Bug Reports`도 Reborn이 표시 라벨로 라우팅하므로 영어를 유지합니다.
+- **전역 `UILabel`/`UIButton` 훅 미사용**: 레이아웃 순회는 가장 가까운 뷰컨트롤러의 정확한 런타임 클래스명 allowlist(`Apollo.SettingsViewController`, `Apollo.SettingsGeneralViewController`, `CustomAPIViewController`, `TranslationSettingsViewController`, `ApolloSetupDetails` 등) 안에서만 동작합니다. 입력칸·검색바·컬렉션 뷰·하위 임베디드 컨트롤러는 제외하며, 게시글·댓글·웹뷰·`NSAttributedString`·`ApolloTranslation` 엔진은 일절 후킹하지 않습니다.
 
-## Device checks still needed
+## 실기기 확인 체크리스트
 
-On each upstream update check English-keyed settings search and routing
-(especially App Icon, Feature Requests and Bug Reports), action identity,
-ApolloTranslation, navigation/tab rendering under Liquid Glass, table
-reuse, and user names or posts matching dictionary keys. UIKit can display
-internal cached titles without calling getters. Reborn may read a translated
-settings label when routing by English text. Headless tests cannot establish
-these host-specific paths or exhaustive content isolation.
+업스트림 새 버전을 적용하거나 실제 iPhone에 설치한 뒤에는 아래 항목을 확인하세요.
+
+- 영어 라벨 기반 설정 검색 및 라우팅(특히 `App Icon`, `Feature Requests`, `Bug Reports`)
+- `Apollo-Reborn` 액션 메뉴 식별, 프로필 단축키(`Hidden & Deleted`, `Recently Read`), `ApolloTranslation` 호환성
+- iOS 26+ Liquid Glass 환경의 내비게이션·하단 탭 렌더링과 테이블 셀 재사용
+- 사전 키와 우연히 같은 이름의 서브레딧·사용자명·게시글이 원문 그대로 유지되는지 여부
