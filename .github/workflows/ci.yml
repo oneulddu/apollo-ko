@@ -18,13 +18,17 @@ jobs:
           persist-credentials: false
       - name: Validate Korean dictionary
         run: python3 tests/test_dictionary.py
+      - name: Validate IPA sources
+        run: python3 tests/test_sources.py
       - name: Check shell syntax
         run: |
           bash -n scripts/build.sh
           bash -n scripts/inject_ipa.sh
           bash -n scripts/install-ldid.sh
       - name: Check Python syntax
-        run: python3 -m py_compile scripts/extract_strings.py tests/test_dictionary.py
+        run: |
+          python3 -m py_compile scripts/extract_strings.py tests/test_dictionary.py tests/test_workflows.py
+          python3 -m py_compile scripts/update_sources.py tests/test_sources.py
       - name: Check workflow permissions and action pins
         run: |
           python3 -m pip install PyYAML==6.0.2

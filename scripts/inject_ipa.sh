@@ -54,6 +54,23 @@ otool -l "$work/verify" | awk '
     END {exit found!=1}'
 unzip -p "$ipa" Payload/Apollo.app/ApolloKorean.bundle/ko.json | cmp - "$build/ApolloKorean.bundle/ko.json"
 unzip -t "$ipa" Payload/Apollo.app/Frameworks/ApolloKorean.dylib
+if [[ -n "${EXPORT_ENTITLEMENTS:-}" ]]; then
+    index=0
+    for bundle in "$app" "$app"/PlugIns/*.appex; do
+        [[ -d "$bundle" ]] || continue
+        executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Info.plist")
+        [[ "$executable" != */* ]] || { echo "Invalid executable name" >&2; exit 1; }
+        signed=$(otool -l "$bundle/$executable" | awk '
+            $1=="cmd" {commands++; if ($2=="LC_CODE_SIGNATURE") signature=1}
+            END {if (!commands) exit 1; print signature+0}')
+        if [[ "$signed" == 0 ]]; then
+            echo "Skipping unsigned executable: $executable"
+            continue
+        fi
+        ldid -e "$bundle/$executable" > "$output.$index.entitlements"
+        index=$((index + 1))
+    done
+fi
 echo "Verified Payload/Apollo.app/ApolloKorean.bundle/ko.json"
 mv "$ipa" "$output"
 echo "$output"

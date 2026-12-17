@@ -13,11 +13,20 @@ on:
       variant:
         description: Upstream IPA variant
         required: false
-        default: noextensions
+        default: both
         type: choice
         options:
+          - both
           - noextensions
           - full
+      publish_release:
+        description: Publish GitHub Release and update sources
+        type: boolean
+        default: false
+      release_tag:
+        description: Release tag (blank for next upstream -ko.N)
+        type: string
+        default: ""
       runner:
         description: Initial macOS runner
         type: choice
@@ -40,8 +49,10 @@ permissions:
 
 env:
   BUILD_SHA: ${{ inputs.sha || github.sha }}
-  UPSTREAM_TAG: ${{ inputs.upstream_tag || 'v1.15.11_4.2.1' }}
-  VARIANT: ${{ inputs.variant || 'noextensions' }}
+  UPSTREAM_TAG: ${{ inputs.upstream_tag || (github.event_name == 'push' && contains(github.ref_name, '_') && github.ref_name) || 'v1.15.11_4.2.1' }}
+  VARIANT: ${{ inputs.variant || 'both' }}
+  PUBLISH_RELEASE: ${{ github.event_name == 'push' || inputs.publish_release }}
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
 
 jobs:
   runner-watchdog:
@@ -101,6 +112,8 @@ jobs:
               "sha": env["BUILD_SHA"],
               "upstream_tag": env["UPSTREAM_TAG"],
               "variant": env["VARIANT"],
+              "publish_release": env["PUBLISH_RELEASE"].lower(),
+              "release_tag": env["RELEASE_TAG"],
               "runner": after,
               "runner_hops": str(hops + 1),
           }
@@ -121,13 +134,27 @@ jobs:
 
   build:
     runs-on: ${{ inputs.runner || 'macos-latest' }}
+    permissions:
+      contents: read
+    outputs:
+      upstream: ${{ steps.validate.outputs.upstream }}
     steps:
       - name: Validate build inputs
+        id: validate
         run: |
           [[ "$BUILD_SHA" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "Invalid sha" >&2; exit 1; }
+          if [[ "$UPSTREAM_TAG" == "$RELEASE_TAG" ]]; then
+            UPSTREAM_TAG="${UPSTREAM_TAG%%-ko.*}"
+          fi
           [[ "$UPSTREAM_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+_[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
             { echo "Invalid upstream_tag" >&2; exit 1; }
-          [[ "$VARIANT" == full || "$VARIANT" == noextensions ]] || { echo "Invalid variant" >&2; exit 1; }
+          [[ "$VARIANT" =~ ^(both|full|noextensions)$ ]] || { echo "Invalid variant" >&2; exit 1; }
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v[A-Za-z0-9._-]+$ ]] && git check-ref-format "refs/tags/$RELEASE_TAG" ||
+              { echo "Invalid release_tag" >&2; exit 1; }
+          fi
+          echo "UPSTREAM_TAG=$UPSTREAM_TAG" >> "$GITHUB_ENV"
+          echo "upstream=$UPSTREAM_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -141,14 +168,11 @@ jobs:
       - name: Run dictionary and headless UIKit tests
         run: make test
 
-      - name: Upload dylib and bundle artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ApolloKorean-dylib
-          path: |
-            build/ApolloKorean.dylib
-            build/ApolloKorean.bundle
-          retention-days: 30
+      - name: Package dylib and bundle
+        working-directory: build
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          zip -qr "$RUNNER_TEMP/release/ApolloKorean-${UPSTREAM_TAG#*_}.zip" ApolloKorean.dylib ApolloKorean.bundle
 
       - name: Install ldid and pinned cyan
         run: |
@@ -159,24 +183,85 @@ jobs:
             pillow
 
       - name: Download upstream IPA and inject ApolloKorean
+        env:
+          EXPORT_ENTITLEMENTS: "1"
         run: |
           set -euo pipefail
           ver="${UPSTREAM_TAG#*_}"
-          if [[ "$VARIANT" == "full" ]]; then
-            asset="Apollo-Reborn-${ver}.ipa"
-            out="$RUNNER_TEMP/Apollo-Korean-${ver}.ipa"
-          else
-            asset="Apollo-Reborn-${ver}-NOEXTENSIONS.ipa"
-            out="$RUNNER_TEMP/Apollo-Korean-${ver}-NOEXTENSIONS.ipa"
-          fi
-          curl -fsSL "https://github.com/Apollo-Reborn/Apollo-Reborn/releases/download/${UPSTREAM_TAG}/${asset}" \
-            -o "$RUNNER_TEMP/upstream.ipa"
-          PATH="$RUNNER_TEMP/cyan-venv/bin:$PATH" \
-            scripts/inject_ipa.sh "$RUNNER_TEMP/upstream.ipa" "$out"
+          for variant in full noextensions; do
+            if [[ "$VARIANT" != both && "$VARIANT" != "$variant" ]]; then continue; fi
+            suffix=""
+            if [[ "$variant" == noextensions ]]; then suffix="-NOEXTENSIONS"; fi
+            asset="Apollo-Reborn-${ver}${suffix}.ipa"
+            out="$RUNNER_TEMP/release/Apollo-Korean-${ver}${suffix}.ipa"
+            curl -fsSL "https://github.com/Apollo-Reborn/Apollo-Reborn/releases/download/${UPSTREAM_TAG}/${asset}" \
+              -o "$RUNNER_TEMP/upstream.ipa"
+            PATH="$RUNNER_TEMP/cyan-venv/bin:$PATH" \
+              scripts/inject_ipa.sh "$RUNNER_TEMP/upstream.ipa" "$out"
+          done
 
-      - name: Upload injected IPA artifact
+      - name: Upload release files
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Apollo-Korean-ipa
-          path: ${{ runner.temp }}/Apollo-Korean-*.ipa
+          name: Apollo-Korean-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
           retention-days: 14
+
+  publish-release:
+    needs: build
+    if: github.event_name == 'push' || inputs.publish_release
+    runs-on: ubuntu-latest
+    concurrency: apollo-ko-publish
+    permissions:
+      contents: write
+    env:
+      UPSTREAM_TAG: ${{ needs.build.outputs.upstream }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Apollo-Korean-release
+          path: ${{ runner.temp }}/release
+      - name: Select release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if [[ -z "$RELEASE_TAG" ]]; then
+            tags=$(git ls-remote --refs --tags origin | cut -f2 | cut -d/ -f3-)
+            n=1
+            while grep -Fxq "$UPSTREAM_TAG-ko.$n" <<< "$tags"$'\n'"$releases"; do n=$((n + 1)); done
+            RELEASE_TAG="$UPSTREAM_TAG-ko.$n"
+          fi
+          echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
+          if grep -Fxq "$RELEASE_TAG" <<< "$releases"; then echo "UPDATE_RELEASE=true" >> "$GITHUB_ENV"; fi
+      - name: Prepare source updates
+        run: python3 scripts/update_sources.py "$RELEASE_TAG" "$RUNNER_TEMP"/release/*.ipa
+      - name: Publish release assets and checksums
+        working-directory: ${{ runner.temp }}/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for asset in *.ipa *.zip; do sha256sum "$asset" > "$asset.sha256"; done
+          title="Apollo Korean $RELEASE_TAG"
+          notes="[Apollo-Reborn $UPSTREAM_TAG](https://github.com/Apollo-Reborn/Apollo-Reborn/releases/tag/$UPSTREAM_TAG)에 한국어 UI를 적용했습니다. NOEXTENSIONS는 확장 기능과 위젯이 없는 버전입니다. 각 파일의 SHA-256은 .sha256 파일에서 확인하세요."
+          if [[ "${UPDATE_RELEASE:-}" == true ]]; then
+            gh release upload "$RELEASE_TAG" *.ipa *.zip *.sha256 --clobber
+            gh release edit "$RELEASE_TAG" --title "$title" --notes "$notes" --draft=false
+          else
+            gh release create "$RELEASE_TAG" --target "$BUILD_SHA" --title "$title" --notes "$notes" *.ipa *.zip *.sha256
+          fi
+      - name: Push changed sources
+        run: |
+          git add -- apps*.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "chore: $RELEASE_TAG 설치 소스 갱신 [skip ci]"
+          git push origin HEAD:main

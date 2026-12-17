@@ -4,6 +4,17 @@
 
 기준 업스트림 릴리즈는 [v1.15.11_4.2.1](https://github.com/Apollo-Reborn/Apollo-Reborn/releases/tag/v1.15.11_4.2.1)(NOEXTENSIONS)입니다. `Payload/Apollo.app/Apollo`(thin arm64)와 `Info.plist`의 최소 지원 버전은 iOS 15.0이며, `Base.lproj`에는 런치 스토리보드만 있고 앱 루트의 `Localizable.strings`는 빈 바이너리 plist입니다.
 
+## AltStore Classic · SideStore · Feather 설치
+
+첫 릴리스가 게시된 뒤 아래 주소 중 **하나만** 앱의 소스 목록에 추가하세요. 두 버전은 번들 ID가 같아 동시에 설치할 수 없습니다.
+
+- **No Extensions** (무료 Apple ID 권장): 위젯과 확장 기능을 제거해 App ID 1개만 사용합니다.
+  `https://raw.githubusercontent.com/oneulddu/apollo-ko/main/apps_noext.json`
+- **Full**: 위젯과 확장 기능을 모두 포함합니다.
+  `https://raw.githubusercontent.com/oneulddu/apollo-ko/main/apps.json`
+
+각 소스는 해당 IPA를 처음 배포할 때 생성됩니다. 설치 도구에서 서명한 뒤 사용하세요. 직접 설치하려면 [릴리스](https://github.com/oneulddu/apollo-ko/releases)에서 IPA와 같은 이름의 `.sha256` 파일을 받아 무결성을 확인할 수 있습니다.
+
 ## 빌드 및 IPA 주입
 
 Apple Silicon 또는 Intel Mac에 Xcode(iPhoneOS SDK 및 iPhone Simulator 런타임), Python 3, `cyan`(1.4.4 검증), `ldid`, `curl`, `zip`, `unzip`이 필요합니다.
@@ -23,11 +34,20 @@ scripts/inject_ipa.sh /절대/경로/원본.ipa /절대/경로/출력.ipa
 
 ## GitHub Actions
 
-macOS 호스티드 러너 대기 지연(starvation)을 피하기 위해 두 개의 워크플로우로 분리했습니다.
-
-- **`.github/workflows/ci.yml`** (`ubuntu-latest` 전용): `main` 푸시·PR마다 macOS 러너 없이 Linux에서 한국어 사전 무결성, 셸/파이썬 문법, 워크플로우 권한·SHA 핀닝을 빠르게 검증합니다.
-- **`.github/workflows/build-ipa.yml`** (수동 실행 `workflow_dispatch` 또는 `v*` 태그 푸시): **단일 macOS 잡** 하나에서 `make build` → `make test` → `scripts/inject_ipa.sh` → 아티팩트(`ApolloKorean-dylib`, `Apollo-Korean-ipa`) 업로드까지 한 번에 처리합니다.
+- **CI** (`ci.yml`): `main` 푸시·PR에서 Ubuntu로 사전과 설치 소스 생성기, 셸·파이썬 문법, 워크플로우 권한과 액션 SHA를 검사합니다. `main` 푸시로 IPA 빌드가 시작되지는 않습니다.
+- **Watch Apollo-Reborn** (`watch-upstream.yml`): 6시간마다(UTC 0·6·12·18시) 또는 수동 실행 시 Ubuntu에서 최신 업스트림 릴리스를 확인합니다. 두 IPA가 모두 올라왔고, 동일 태그 또는 해당 태그로 시작하는 `-ko.` 릴리스가 없으며 대기·실행 중인 빌드도 없을 때만 `main`에서 두 버전의 빌드와 게시를 요청합니다.
+- **Build & Inject Apollo Korean** (`build-ipa.yml`): macOS 잡 하나에서 `make build`와 `make test`를 한 번씩 실행합니다. dylib과 번들을 `ApolloKorean-<버전>.zip`으로 묶고 선택한 IPA에 주입해 `Apollo-Korean-release` 아티팩트에 저장합니다.
   - 병렬로 실행되는 Linux 워치독(`runner-watchdog`)이 macOS 잡의 큐 대기를 감시해 **45초 이상 배정되지 않으면** 같은 커밋 SHA와 입력 옵션으로 다음 러너 풀(`macos-latest` → `macos-26-intel` → `macos-15` → `macos-latest`, 최대 3회 이동)에 자동 재디스패치하고 대기 중인 이전 실행을 취소합니다.
+
+### 수동 릴리스
+
+1. GitHub **Actions → Build & Inject Apollo Korean → Run workflow**에서 `main`을 선택합니다.
+2. `upstream_tag`에 Apollo-Reborn 태그(예: `v1.15.11_4.2.1`)를 넣고 `variant`를 `both`(기본), `noextensions`, `full` 중에서 선택합니다.
+3. 아티팩트만 필요하면 기본값으로 실행합니다. 게시하려면 `publish_release`를 켭니다. `release_tag`가 비어 있으면 태그와 릴리스에서 아직 사용하지 않은 가장 작은 양의 정수 `N`으로 `<upstream_tag>-ko.N`을 만듭니다. `v`로 시작하는 태그를 직접 지정하면 해당 릴리스를 만들거나 같은 이름의 첨부 파일을 교체합니다.
+
+`v*` 태그를 푸시해도 해당 태그 그대로 두 버전을 게시합니다. 새 업스트림 버전에는 `v1.15.11_4.2.1-ko.1`처럼 업스트림 태그를 앞에 붙이세요. 밑줄이 없는 태그는 기준 업스트림 `v1.15.11_4.2.1`을 사용합니다.
+
+Ubuntu 게시 잡은 IPA·ZIP과 각 파일의 SHA-256을 릴리스에 올린 뒤 변경된 소스만 `main`에 반영합니다. 주입된 IPA의 `Info.plist`에서 읽은 버전·빌드 번호 쌍이나 다운로드 주소가 같으면 기존 항목을 갱신하고, 새 버전은 맨 앞에 추가합니다. 릴리스 게시 후 소스 푸시만 실패한 경우 같은 `release_tag`와 옵션으로 수동 실행하세요.
 
 ## 업스트림 업데이트 시 문자열 후보 추출
 
