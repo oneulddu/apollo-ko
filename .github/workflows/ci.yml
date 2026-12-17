@@ -22,6 +22,7 @@ jobs:
         run: |
           bash -n scripts/build.sh
           bash -n scripts/inject_ipa.sh
+          bash -n scripts/install-ldid.sh
       - name: Check Python syntax
         run: python3 -m py_compile scripts/extract_strings.py tests/test_dictionary.py
       - name: Check workflow permissions and action pins

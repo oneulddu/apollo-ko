@@ -152,7 +152,7 @@ jobs:
 
       - name: Install ldid and pinned cyan
         run: |
-          brew install ldid
+          bash scripts/install-ldid.sh
           python3 -m venv "$RUNNER_TEMP/cyan-venv"
           "$RUNNER_TEMP/cyan-venv/bin/pip" install --quiet \
             "git+https://github.com/asdfzxcvbn/pyzule-rw@04a40f2aa65ec9cb36127f74d52ae4ef71377c50" \
